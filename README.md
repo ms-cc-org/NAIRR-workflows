@@ -87,6 +87,12 @@ and contains:
 - outputs/ (models, metrics, executed notebooks)
 - results/ (benchmarks, system logs, execution evidence)
 
+## Data Source & Citation
+
+This project uses the historical daily temperature and precipitation dataset compiled by Lai & Dzombak (2019):
+
+> Lai, Yuchuan; Dzombak, David (2019). Compiled historical daily temperature and precipitation data for selected 210 U.S. cities. Carnegie Mellon University. Dataset. https://doi.org/10.1184/R1/7890488.v6
+
 ## Benchmarking approach
 
 The workflow is designed to run identically across:
@@ -317,3 +323,19 @@ Platform-specific scripts, environment exports, and Slurm job files are under:
 
 Execution evidence (executed notebooks + benchmarks + system snapshots) is archived under:
 `runs/<platform>/<date>/`
+
+## License
+
+This repository uses two licenses, assigned by path. If a file matches more than one row, the first matching row applies.
+
+| Path | What it is | License |
+|---|---|---|
+| `runs/**`, `results/**`, `outputs/**` | Run evidence: executed notebooks, benchmark logs, system snapshots, metrics, trained model weights | [CC BY 4.0](LICENSE-docs) |
+| `docs/**`, `platforms/*/docs/**`, and every other `*.md` file | Documentation | [CC BY 4.0](LICENSE-docs) |
+| Everything else, e.g. `forecasting.ipynb`, `scripts/`, `platforms/*/slurm/`, `platforms/*/scripts/`, `platforms/*/env_exports/` | Code and configuration | [MIT](LICENSE) |
+
+The code cells inside executed notebooks under `runs/` are copies of `forecasting.ipynb`, so they are also available under MIT from that file.
+
+**Dataset:** the dataset is not redistributed in this repository and keeps its own terms. Lai & Dzombak (2019), [doi:10.1184/R1/7890488.v6](https://doi.org/10.1184/R1/7890488.v6), is released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Please cite it as shown in [Data Source & Citation](#data-source--citation).
+
+**Contributing:** by contributing, you agree that your contribution is licensed according to this table.

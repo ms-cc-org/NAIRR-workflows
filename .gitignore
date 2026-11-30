@@ -3,7 +3,7 @@
 
 # Python
 __pycache__/
-*.py
+*.py[cod]
 dist/
 build/
 
@@ -12,6 +12,7 @@ build/
 venv/
 .env/
 env/
+.env
 
 # Jupyter
 .ipynb_checkpoints/
@@ -24,8 +25,9 @@ env/
 data/
 7890488/
 
-.pem
-.key
+# secrets
+*.pem
+*.key
 
 
 !outputs/
@@ -36,5 +38,3 @@ data/
 !outputs/metrics/*.json
 !outputs/models/
 !outputs/models/*
-
-7890488/
