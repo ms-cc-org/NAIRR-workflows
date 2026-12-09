@@ -4,6 +4,7 @@
 # Python
 __pycache__/
 *.py[cod]
+.pytest_cache/
 dist/
 build/
 
@@ -21,20 +22,17 @@ env/
 *.log
 *.tmp
 
-# data
+# data (fetch with scripts/get_data.sh)
 data/
 7890488/
+
+# run output: every run writes to work/<platform>/<date>-<jobid>/
+work/
+
+# model weights belong in release assets, not Git (see CONTRIBUTING.md)
+runs/**/outputs/models/*.pt
+runs/**/outputs/models/*.pkl
 
 # secrets
 *.pem
 *.key
-
-
-!outputs/
-!outputs/reports/
-!outputs/reports/*.ipynb
-!outputs/metrics/
-!outputs/metrics/*.csv
-!outputs/metrics/*.json
-!outputs/models/
-!outputs/models/*

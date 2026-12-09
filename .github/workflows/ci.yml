@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke:
+    name: Preflight, tests and CPU smoke run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      # Same versions as environment-cpu.yml, installed with pip for speed.
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip==26.0.1
+          python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu \
+            torch==2.5.1+cpu numpy==2.2.6 pandas==2.3.3 scikit-learn==1.7.2 joblib==1.5.3 \
+            tqdm==4.67.3 nbconvert==7.17.0 nbclient==0.10.4 nbformat==5.10.4 \
+            ipykernel==7.2.0 jupyter_client==8.8.0 pytest==8.4.2
+
+      - name: Notebook outputs are stripped
+        run: python scripts/strip_notebook.py --check forecasting.ipynb
+
+      - name: Shell scripts parse
+        run: for f in scripts/*.sh scripts/forecast.slurm platforms/*/platform.env; do bash -n "$f"; done
+
+      - name: Preflight
+        run: bash scripts/preflight.sh jetstream2
+
+      - name: Unit tests
+        run: python -m pytest -q
+
+      - name: Comparison table matches the run folders
+        run: python scripts/build_comparison.py --check
+
+      - name: Slurm submissions render
+        run: for p in bridges2 delta anvil; do bash scripts/submit.sh "$p" --dry-run; done
+
+      - uses: actions/cache@v4
+        with:
+          path: 7890488
+          key: data-7890488-v6-2cities-${{ hashFiles('scripts/7890488-v6.sha256') }}
+
+      - name: Fetch 2 cities and verify checksums
+        run: bash scripts/get_data.sh 2
+
+      - name: CPU smoke run (2 cities, 1 epoch)
+        env:
+          SKIP_CONDA: "1"
+          N_CITIES: "2"
+          EPOCHS: "1"
+          BATCH_SIZE: "1024"
+          NUM_WORKERS: "2"
+        run: bash scripts/run_forecast.sh jetstream2
+
+      - name: Run left git status clean
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-run
+          path: work/
+          retention-days: 7

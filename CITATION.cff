@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use this workflow or its benchmark results, please cite it as below."
+title: "NAIRR-workflows: a reproducible cross-platform PyTorch forecasting benchmark"
+type: software
+authors:
+  - given-names: Pavan Subhash Chandrabose
+    family-names: Nara
+version: 1.0.0
+# After the v1.0.0 release is archived by Zenodo, add:
+# doi: 10.5281/zenodo.XXXXXXX
+# date-released: YYYY-MM-DD
+repository-code: "https://github.com/ms-cc-org/NAIRR-workflows"
+license: MIT
+keywords:
+  - NAIRR
+  - benchmarking
+  - PyTorch
+  - GPU
+  - HPC
+  - reproducibility
+  - time-series forecasting
+references:
+  - type: dataset
+    title: "Compiled historical daily temperature and precipitation data for selected 210 U.S. cities"
+    authors:
+      - given-names: Yuchuan
+        family-names: Lai
+      - given-names: David
+        family-names: Dzombak
+    year: 2019
+    version: "6"
+    doi: 10.1184/R1/7890488.v6
+    publisher:
+      name: Carnegie Mellon University
+    license: CC0-1.0

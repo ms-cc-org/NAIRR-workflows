@@ -1,0 +1,31 @@
+# Canonical environment for every platform. Create with:
+#   conda env create -f environment-cpu.yml      (Miniforge recommended)
+#   conda activate nairr-forecast-cpu
+#
+# CPU build, for CPU-only machines (JetStream2 baseline, CI). Identical to
+# environment.yml except for the torch wheel.
+#
+# Versions match the 2026-03-04 benchmark runs (python, numpy, pandas,
+# scikit-learn, notebook tools from conda-forge; torch 2.5.1 as a PyPI wheel
+# from the official PyTorch index, the same build the runs used).
+name: nairr-forecast-cpu
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.10.19
+  - numpy=2.2.6
+  - pandas=2.3.3
+  - scikit-learn=1.7.2
+  - joblib=1.5.3
+  - tqdm=4.67.3
+  - nbconvert=7.17.0
+  - nbclient=0.10.4
+  - nbformat=5.10.4
+  - ipykernel=7.2.0
+  - jupyter_client=8.8.0
+  - pytest=8.4.2
+  - pip=26.0.1
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cpu
+      - torch==2.5.1+cpu

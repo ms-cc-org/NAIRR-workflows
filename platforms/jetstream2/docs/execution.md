@@ -1,119 +1,63 @@
-# JetStream2 Execution Protocol
+# JetStream2 execution (CPU baseline)
 
-This document describes the exact procedure used to execute the forecasting
-workflow on a JetStream2 instance.
+JetStream2 is the **CPU baseline**: every speedup in
+[benchmark-results.md](../../../docs/benchmark-results.md) divides by the JetStream2 run
+`runs/jetstream2/2026-03-04`. Use a CPU instance; settings are in
+[`platforms/jetstream2/platform.env`](../platform.env).
 
----
+## Create the instance (Exosphere)
 
-## 1. Create GPU Instance (Exosphere)
+- Ubuntu image, CPU flavor `m3.large` (16 vCPU, 60 GB), the size the baseline used
+- Attach an SSH key and a floating IP, then launch
+- `ssh ubuntu@<PUBLIC_IP>`
 
-- Select Ubuntu image
-- Choose GPU flavor
-- Attach SSH key
-- Assign floating IP
-- Launch
+## Clone
 
-Verify GPU:
+```bash
+mkdir -p ~/repos && cd ~/repos
+git clone https://github.com/ms-cc-org/NAIRR-workflows.git
+cd NAIRR-workflows
+bash scripts/preflight.sh jetstream2
+```
 
-    nvidia-smi
+## Environment
 
----
+Install [Miniforge](https://github.com/conda-forge/miniforge) if `conda` is not available, then:
 
-## 2. Clone Repository
+```bash
+cd ~/repos/NAIRR-workflows
+conda env create -f environment-cpu.yml
+```
 
-    mkdir -p ~/repos
-    cd ~/repos
-    git clone https://github.com/ms-cc-org/NAIRR-workflows.git
-    cd NAIRR-workflows
-    git rev-parse HEAD
+This creates `nairr-forecast-cpu`. The scripts activate it for you.
 
----
+## Dataset
 
-## 3. Create Environment
+```bash
+bash scripts/get_data.sh          # all 210 cities, ~305 MB, checksums verified
+```
 
-    conda env create -f platforms/jetstream2/env_exports/jetstream2-forecast.yml
-    conda activate js2-gpu-forecast
+If the instance has no internet access, run `get_data.sh` on your laptop and copy the folder:
+`rsync -avP 7890488/ ubuntu@<PUBLIC_IP>:~/repos/NAIRR-workflows/7890488/`, then
+`bash scripts/get_data.sh --verify` on the instance.
 
-    python -m ipykernel install --user --name js2-forecast --display-name "js2-forecast"
+## Run
 
-Verify GPU inside Python:
+```bash
+bash scripts/run_forecast.sh jetstream2
+```
 
-    import torch
-    torch.cuda.is_available()
+Smoke test first (about a minute): `N_CITIES=2 EPOCHS=1 bash scripts/run_forecast.sh jetstream2`.
+A full baseline run takes about 65 minutes; use `tmux` or `nohup` so it survives a
+dropped SSH session.
 
----
+## Check the output
 
-## 4. Stage Dataset
+```bash
+ls work/jetstream2/                                          # one folder per run
+tail -n 40 work/jetstream2/<run>/results/benchmarks/nbconvert_stderr.txt
+cat work/jetstream2/<run>/results/benchmarks/run_metadata.json
+```
 
-The notebook expects the dataset at `7890488/` in the repository root.
-
-From local machine:
-
-    rsync -avP /path/to/7890488/ ubuntu@<PUBLIC_IP>:~/data/7890488/
-
-Link inside project:
-
-    ln -sfn ~/data/7890488 7890488
-
----
-
-## 5. Execute Notebook
-
-    These values can be edited for initial tests or full benchmark runs. By increasing 
-the batch size, epochs, you can make it more of a benchmarking run and complex.
-
-    export PLATFORM_LABEL="JetStream2"
-    export N_CITIES=210
-    export EPOCHS=25
-    export BATCH_SIZE=4096
-    export NUM_WORKERS=8
-    export WIDTH=1024
-    export DEPTH=8
-    export DROPOUT=0.1
-    export LAGS="1,3,7,14,30,60"
-    export ROLLS="7,30"
-
-    /usr/bin/time -v jupyter nbconvert \
-      --to notebook \
-      --execute forecasting.ipynb \
-      --ExecutePreprocessor.kernel_name=js2-forecast \
-      --ExecutePreprocessor.timeout=7200 \
-      --output outputs/reports/forecasting.executed.ipynb \
-      2> results/benchmarks/time_forecast_gpu.txt
-
-Optional GPU monitoring:
-
-    nvidia-smi --query-gpu=timestamp,name,utilization.gpu,utilization.memory,memory.used,memory.total \
-      --format=csv -l 1 > results/benchmarks/gpu_metrics.csv
-
----
-
-## 6. Capture System Snapshot
-
-    {
-      echo "DATE"; date -Is
-      echo "GIT_COMMIT"; git rev-parse HEAD
-      echo "HOST"; hostname
-      echo "OS"; uname -a
-      echo "CPU"; lscpu
-      echo "MEM"; free -h
-      echo "DISK"; df -h
-      echo "GPU"; nvidia-smi
-      echo "CONDA"; conda --version
-      echo "ACTIVE_ENV"; echo $CONDA_DEFAULT_ENV
-      echo "PIP_FREEZE"; pip freeze
-    } > results/system/jetstream2_gpu_env.txt
-
----
-
-Or use the provided wrapper:
-
-    bash platforms/jetstream2/scripts/run_jetstream2.sh
-
-## 7. Commit Evidence
-
-Commit:
-
-- results/system/*
-- results/benchmarks/*
-- outputs/metrics/*
+`work/` is ignored by Git, so a run leaves `git status` clean. To keep a run as evidence,
+see [CONTRIBUTING.md](../../../CONTRIBUTING.md#archiving-a-run).

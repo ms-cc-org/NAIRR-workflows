@@ -1,110 +1,70 @@
-# Anvil GPU Execution flow
+# Anvil execution
 
-## Prerequisites
+Execution on Anvil goes through Slurm:
 
-- Setting up anvil account, and ready to use with SSH
+- *Login node:* clone, create the environment, fetch data, submit the job.
+- *Compute node (via Slurm):* run the notebook, log GPU use, write artifacts to `work/`.
+- Back on the *login node*: inspect the results.
 
-Remember, that any HPC has 2 different nodes: 
-- **Login node:** This is the front-end node where you log in. We edit files, compile code, manage data, and submit jobs to the scheduler on this node. It is not meant for running heavy computations.
-
-- **Compute node:** This is the back-end node where the actual computations run. When you submit a job, it is sent to a compute node, which has the CPU, GPU, and memory resources needed to perform the task given.
-
----
+Settings for this system (partition, GPU request, CPUs, memory, modules) are in
+[`platforms/anvil/platform.env`](../platform.env). The job itself is the shared
+`scripts/forecast.slurm`.
 
 ## Login
 
-From your system:
+`ssh <user>@anvil.rcac.purdue.edu`
 
-`ssh username@anvil.rcac.purdue.edu`
+## Clone
 
----
-## Setting up your HPC
-
-```
-mkdir -p ~/repos
-cd ~/repos
+```bash
+mkdir -p ~/repos && cd ~/repos
 git clone https://github.com/ms-cc-org/NAIRR-workflows.git
 cd NAIRR-workflows
+bash scripts/preflight.sh anvil
 ```
 
----
+## Environment
 
-## Module setup
+Install [Miniforge](https://github.com/conda-forge/miniforge) if `conda` is not available (or `module load anaconda`), then:
 
-As HPCs use module command.
-
-```
-module avail
-
-module load anaconda
-or
-module load anaconda/2025.06-py313
-
-If CUDA modules exist:
-module avail cuda
-module load cuda
-```
----
-## Conda
-
-```
-conda create -n anvil-forecast python=3.10 -y
-conda activate anvil-forecast
-
-conda install -y -c conda-forge pandas numpy scikit-learn jupyter nbconvert ipykernel tqdm joblib
-
-conda install -y -c pytorch -c nvidia pytorch pytorch-cuda=12.1 torchvision torchaudio
-```
-
----
-## Dataset (Can be different based on your dataset)
-
-The notebook expects the dataset at `7890488/` in the repository root.
-
-From your system. To do this you have to have :
-```
-rsync -avP /path/to/7890488/ <username>@anvil.rcac.purdue.edu:~/repos/NAIRR-workflows/7890488/
-```
-
-## Sbatch script
-
-**On HPC:**
-
-```
+```bash
 cd ~/repos/NAIRR-workflows
-mkdir -p results/system results/benchmarks outputs/reports
+conda env create -f environment.yml
 ```
 
-Use `platforms/anvil/slurm/run_anvil_gpu.slurm`.
+This creates `nairr-forecast`. The scripts activate it for you.
 
-Before submitting, edit this line:
+## Dataset
 
-```
-#SBATCH -A YOUR_ALLOCATION
-```
-
-Confirm the partition, GPU type, memory usage, and time limit match your
-allocation.
-
-## Job scheduling
-
-Enter command to submit a job:
-
-```
-mkdir -p results/benchmarks results/system outputs/reports outputs/metrics outputs/models
-sbatch platforms/anvil/slurm/run_anvil_gpu.slurm
+```bash
+bash scripts/get_data.sh          # all 210 cities, ~305 MB, checksums verified
 ```
 
-You'll get something like `Submitted batch job <job_id>`
+If the login node has no internet access, run `get_data.sh` on your laptop and copy the folder:
+`rsync -avP 7890488/ <user>@anvil.rcac.purdue.edu:~/repos/NAIRR-workflows/7890488/`, then
+`bash scripts/get_data.sh --verify` on the login node.
 
-You can track the job with `squeue -u $USER`
+## Submit
 
-## Git Commit
+```bash
+SLURM_ACCOUNT=<your-allocation> bash scripts/submit.sh anvil --dry-run   # show the sbatch command
+SLURM_ACCOUNT=<your-allocation> bash scripts/submit.sh anvil
+squeue -u $USER          # PD = pending, R = running; the job is done when it disappears
 ```
-conda env export > platforms/anvil/env_exports/anvil-forecast.yml
-git add outputs/reports/forecasting.anvil.executed.ipynb
-git add results/benchmarks/*anvil*
-git add results/system/anvil_env_snapshot.txt
 
-git commit -m "Anvil GPU execution: notebook + benchmarks + system snapshot"
+Smoke test first (about a minute): `N_CITIES=2 EPOCHS=1 SLURM_ACCOUNT=<your-allocation> bash scripts/submit.sh anvil`.
+Override any resource for one submission, e.g. `SLURM_TIME=01:00:00 bash scripts/submit.sh anvil`.
+Scheduler logs go to `work/slurm/anvil_<jobid>.out` and `.err`.
+
+The `ai` partition holds the H100 nodes. Check the partitions your allocation can use with `sinfo -s` or `mybalance`.
+
+## Check the output
+
+```bash
+ls work/anvil/                                          # one folder per run
+tail -n 40 work/anvil/<run>/results/benchmarks/nbconvert_stderr.txt
+cat work/anvil/<run>/results/benchmarks/run_metadata.json
 ```
+
+`work/` is ignored by Git, so a run leaves `git status` clean. To keep a run as evidence,
+see [CONTRIBUTING.md](../../../CONTRIBUTING.md#archiving-a-run).

@@ -6,7 +6,7 @@ same ML forecasting workflow on their own allocation.
 The repository has three parts:
 
 - `forecasting.ipynb`: the portable notebook that trains and evaluates the model.
-- `platforms/<platform>/`: setup notes, Conda exports, and launch scripts for each platform.
+- `platforms/<platform>/`: setup notes and `platform.env`, the one file of per-platform settings.
 - `runs/<platform>/<date>/`: archived evidence from completed benchmark runs.
 
 ## 1. Choose your platform
@@ -30,106 +30,61 @@ mkdir -p ~/repos
 cd ~/repos
 git clone https://github.com/ms-cc-org/NAIRR-workflows.git
 cd NAIRR-workflows
+bash scripts/preflight.sh <platform>
 ```
 
-## 3. Stage the dataset
-
-The notebook expects the temperature dataset at:
-
-```text
-7890488/
-```
-
-The expected files include:
-
-```text
-7890488/city_info.csv
-7890488/*.csv
-```
-
-If you already have the dataset locally, transfer it to the remote platform:
+## 3. Fetch the dataset
 
 ```bash
-rsync -avP /path/to/7890488/ <user>@<host>:~/repos/NAIRR-workflows/7890488/
+bash scripts/get_data.sh
 ```
 
-On VM-style platforms with outbound internet access, you can also mirror the
-public source:
+This downloads Lai & Dzombak (2019), version 6, from figshare into `7890488/` and checks
+every file against `scripts/7890488-v6.sha256`. The folder is ignored by Git.
+
+If the system has no outbound internet, run the same command on your laptop and copy
+the folder over, then verify it on the remote system:
 
 ```bash
-mkdir -p ~/data
-cd ~/data
-git clone --depth 1 https://github.com/radames/dataset-historical-daily-temperature-210-US.git 7890488_src
-cd ~/repos/NAIRR-workflows
-mkdir -p 7890488
-rsync -avP ~/data/7890488_src/ ./7890488/
+rsync -avP 7890488/ <user>@<host>:~/repos/NAIRR-workflows/7890488/
+bash scripts/get_data.sh --verify
 ```
-
-The dataset directory is intentionally ignored by Git.
 
 ## 4. Create the Conda environment
 
-Use the environment export for your platform:
+Every platform uses the same environment file. Use [Miniforge](https://github.com/conda-forge/miniforge)
+if your system has no conda.
 
 ```bash
-conda env create -f platforms/<platform>/env_exports/<platform>-forecast.yml
-conda activate <environment-name>
+conda env create -f environment.yml        # GPU platforms: AWS, Bridges-2, Delta, Anvil
+conda env create -f environment-cpu.yml    # CPU-only: JetStream2
 ```
-
-Environment names used by the platform scripts:
 
 | Platform | Environment | Kernel |
 | --- | --- | --- |
-| JetStream2 | `js2-gpu-forecast` | `js2-forecast` |
-| AWS | `aws-forecast` | `aws-forecast` |
-| Bridges-2 | `bridges2-forecast` | `b2-forecast` |
-| Delta | `delta-forecast` | `delta-forecast` |
-| Anvil | `anvil-forecast` | default active Python |
+| JetStream2 | `nairr-forecast-cpu` | `python3` |
+| AWS, Bridges-2, Delta, Anvil | `nairr-forecast` | `python3` |
 
-If your platform-specific export is too tied to the original machine, create a
-fresh Python 3.10 environment and install the minimum packages:
-
-```bash
-conda create -n <environment-name> python=3.10 -y
-conda activate <environment-name>
-conda install -y -c conda-forge pandas numpy scikit-learn jupyter nbconvert ipykernel tqdm joblib
-conda install -y -c pytorch -c nvidia pytorch pytorch-cuda=12.1 torchvision torchaudio
-python -m ipykernel install --user --name <kernel-name> --display-name "<kernel-name>"
-```
+The run scripts activate the environment; you do not need to register a kernel.
 
 ## 5. Configure the run
 
-The notebook reads these environment variables:
+The defaults reproduce the benchmark runs. Any of these can be set before the run command:
 
 ```bash
-export PLATFORM_LABEL="<your-platform>"
-export N_CITIES=210
+export N_CITIES=25        # cities, taken in sorted order
 export EPOCHS=50
 export BATCH_SIZE=8192
-export NUM_WORKERS=8
-export WIDTH=1024
-export DEPTH=8
-export DROPOUT=0.1
-export LAGS="1,3,7,14,30,60"
-export ROLLS="7,30"
+export NUM_WORKERS=8      # default: CPUs allocated (Slurm) or platform.env (VM)
+export WIDTH=1024 DEPTH=8 DROPOUT=0.1
+export LAGS="1,3,7,14,30,60" ROLLS="7,30"
 export SEED=42
 ```
 
-For a quick smoke test during the workshop, reduce runtime:
+For a quick smoke test during the workshop:
 
 ```bash
-export N_CITIES=10
-export EPOCHS=2
-export BATCH_SIZE=1024
-```
-
-For benchmark comparisons, use the full settings in the platform guide or the
-provided Slurm/run script.
-
-Optional preflight check:
-
-```bash
-bash scripts/preflight.sh <platform>
+export N_CITIES=2 EPOCHS=1
 ```
 
 ## 6. Run the workflow
@@ -137,63 +92,63 @@ bash scripts/preflight.sh <platform>
 VM-style platforms:
 
 ```bash
-bash platforms/jetstream2/scripts/run_jetstream2.sh
-bash platforms/aws/scripts/run_aws.sh
+bash scripts/run_forecast.sh jetstream2
+bash scripts/run_forecast.sh aws
 ```
 
-HPC platforms:
-
-1. Edit the `#SBATCH -A` line in the platform Slurm script to use your allocation.
-2. Confirm the partition, GPU type, memory, and time limit are valid for your allocation.
-3. Submit the job.
+HPC platforms: pass your allocation; partition, GPU type, CPUs, memory and time come from
+`platforms/<platform>/platform.env`. Check the request first with `--dry-run`.
 
 ```bash
-sbatch platforms/bridges2/slurm/run_forecasting_b2.slurm
-sbatch platforms/delta/slurm/run_delta_gpu.slurm
-sbatch platforms/anvil/slurm/run_anvil_gpu.slurm
+SLURM_ACCOUNT=<your-allocation> bash scripts/submit.sh bridges2 --dry-run
+SLURM_ACCOUNT=<your-allocation> bash scripts/submit.sh bridges2
+SLURM_ACCOUNT=<your-allocation> bash scripts/submit.sh delta
+SLURM_ACCOUNT=<your-allocation> bash scripts/submit.sh anvil
+squeue -u $USER
 ```
 
 ## 7. Check outputs
 
-A successful run writes:
+A successful run writes, under `work/<platform>/<date>-<jobid>/`:
 
 ```text
-outputs/reports/*.executed.ipynb
+outputs/reports/forecasting.<platform>.executed.ipynb
 outputs/metrics/history.csv
 outputs/metrics/epoch_timing.csv
 outputs/metrics/run_summary.json
 outputs/metrics/test_metrics.json
 outputs/models/mlp_state.pt
 outputs/models/feature_scaler.pkl
-results/benchmarks/run_metadata.json
+results/benchmarks/run_metadata.json     # settings, cities, device, driver, library versions
 results/benchmarks/benchmark_row.csv
+results/benchmarks/gpu_metrics.csv       # GPU platforms
+results/benchmarks/nbconvert_stderr.txt
+results/system/env_snapshot.txt
 ```
 
-For Slurm jobs, inspect the scheduler logs first:
+If something failed, look at the logs first:
 
 ```bash
-tail -n 80 results/benchmarks/slurm_<jobid>.err
-tail -n 80 results/benchmarks/nbconvert_stderr_<platform>.txt
+tail -n 80 work/<platform>/<run>/results/benchmarks/nbconvert_stderr.txt
+tail -n 80 work/slurm/<platform>_<jobid>.err       # Slurm platforms
 ```
+
+Common errors and fixes: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## 8. Compare results
 
-Each run appends one row to:
-
-```text
-results/benchmarks/benchmark_row.csv
-```
-
-Archived examples live under `runs/<platform>/<date>/results/summary.md` and
-`runs/<platform>/<date>/results/benchmarks/benchmark_row.csv`.
+Each run's `results/benchmarks/benchmark_row.csv` holds one row. The cross-platform table
+in [docs/benchmark-results.md](docs/benchmark-results.md) is generated from the archived
+runs by `python scripts/build_comparison.py`; how to add your run is in
+[CONTRIBUTING.md](CONTRIBUTING.md#archiving-a-run).
 
 ## Workshop readiness checklist
 
 Before the live session:
 
-- Confirm each platform allocation name and queue/partition.
+- Confirm each platform allocation name and queue/partition, and update `platform.env` if they differ.
 - Confirm participants can SSH into their assigned system.
-- Confirm Conda or Miniconda is available.
-- Confirm the dataset has been staged or internet access is available to mirror it.
-- Run one smoke test with `N_CITIES=10` and `EPOCHS=2`.
+- Confirm conda or Miniforge is available.
+- Confirm the dataset has been fetched, or that internet access is available to fetch it.
+- Run one smoke test with `N_CITIES=2 EPOCHS=1`.
 - Run one full benchmark per platform for comparison evidence.

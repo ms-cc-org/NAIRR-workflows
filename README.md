@@ -1,23 +1,44 @@
 # NAIRR ML Workflows
 
+[![CI](https://github.com/ms-cc-org/NAIRR-workflows/actions/workflows/ci.yml/badge.svg)](https://github.com/ms-cc-org/NAIRR-workflows/actions/workflows/ci.yml)
+<!-- After the v1.0.0 release: add the release and Zenodo DOI badges here, e.g.
+[![Release](https://img.shields.io/github/v/release/ms-cc-org/NAIRR-workflows)](https://github.com/ms-cc-org/NAIRR-workflows/releases)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.XXXXXXX.svg)](https://doi.org/10.5281/zenodo.XXXXXXX) -->
+
 This repository demonstrates a **reproducible machine learning workflow** designed to run across multiple compute environments, including CPU-based development systems and GPU-enabled national AI infrastructure.
 
 The primary goal is to establish a **CPU baseline** and then compare performance across GPU platforms such as cloud providers and NAIRR-supported supercomputing systems.
 
-## Workshop quickstart
+## Quickstart
 
-If you are using this repository in a workshop, start with:
+From a fresh clone, on any platform listed in [docs/platforms.md](docs/platforms.md):
 
-- [WORKSHOP.md](WORKSHOP.md)
-- [docs/platforms.md](docs/platforms.md)
+```bash
+git clone https://github.com/ms-cc-org/NAIRR-workflows.git
+cd NAIRR-workflows
+bash scripts/preflight.sh <platform>             # jetstream2 | aws | bridges2 | delta | anvil
+conda env create -f environment.yml              # CPU-only machine: environment-cpu.yml
+bash scripts/get_data.sh                         # dataset from figshare, checksums verified
 
-The workshop path is:
+bash scripts/run_forecast.sh <platform>                           # VM: JetStream2, AWS
+SLURM_ACCOUNT=<your-allocation> bash scripts/submit.sh <platform> # Slurm: Bridges-2, Delta, Anvil
+```
 
-1. Clone the repository on your assigned platform.
-2. Stage the dataset in `7890488/`.
-3. Create the platform Conda environment from `platforms/<platform>/env_exports/`.
-4. Run the platform script or Slurm job.
-5. Check `outputs/` and `results/` for the executed notebook, metrics, logs, and benchmark row.
+Prefix `N_CITIES=2 EPOCHS=1` for a one-minute smoke test. Results land in
+`work/<platform>/<date>-<jobid>/`, which Git ignores, so a run leaves `git status` clean.
+
+Workshop participants: start with [WORKSHOP.md](WORKSHOP.md).
+
+| Guide | What it covers |
+| --- | --- |
+| [docs/platforms.md](docs/platforms.md) | What changes per platform; adding a platform |
+| [docs/benchmark-results.md](docs/benchmark-results.md) | Results across the five platforms |
+| [docs/benchmark-method.md](docs/benchmark-method.md) | What is timed, repeats, cost, seeds and tolerance |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | Common errors |
+| [docs/extending.md](docs/extending.md) | Swap the dataset or the model |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Tests, archiving a run, releases |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
+| [CITATION.cff](CITATION.cff) | How to cite this repository |
 
 ---
 
@@ -66,26 +87,23 @@ The focus is not on model accuracy, but on **execution performance across system
 
 ---
 
-## Platform structure
+## Repository layout
 
-This repository is organized as a single workflow with platform-specific execution packs.
+| Path | What it is |
+| --- | --- |
+| `forecasting.ipynb` | The notebook: a thin driver, one pipeline step per cell |
+| `nairr_forecast/` | The pipeline (`pipeline.py`) and the environment report (`env_report.py`) |
+| `tests/` | Unit tests on synthetic data (`python -m pytest -q`) |
+| `environment.yml`, `environment-cpu.yml` | The one pinned environment; only the PyTorch build differs |
+| `platforms/<platform>/platform.env` | Everything that differs per platform |
+| `platforms/<platform>/docs/` | Login, data transfer and known errors per system |
+| `platforms/<platform>/env_exports/` | Historical exports from the 2026-03-04 runs (not used by the scripts) |
+| `scripts/` | `get_data.sh`, `preflight.sh`, `run_forecast.sh`, `submit.sh`, `forecast.slurm`, `build_comparison.py`, `strip_notebook.py` |
+| `runs/<platform>/<YYYY-MM-DD>/` | Archived run evidence: executed notebook, metrics, logs, system snapshot |
+| `work/` | Output of new runs (ignored by Git) |
 
-Start here:
-- `WORKSHOP.md`
-- `docs/platforms.md`
-
-Platform-specific assets live under:
-- `platforms/<platform>/`
-  - `docs/` execution guide
-  - `env_exports/` environment export
-  - `scripts/` or `slurm/` run wrappers or Slurm job scripts
-
-Execution evidence (executed notebooks + benchmarks + system snapshots) is archived under:
-- `runs/<platform>/<YYYY-MM-DD>/`
-
-and contains:
-- outputs/ (models, metrics, executed notebooks)
-- results/ (benchmarks, system logs, execution evidence)
+Each run folder has `outputs/` (executed notebook, metrics, model) and `results/`
+(benchmark logs, `run_metadata.json` with device, driver and library versions, system snapshot).
 
 ## Data Source & Citation
 
@@ -93,236 +111,32 @@ This project uses the historical daily temperature and precipitation dataset com
 
 > Lai, Yuchuan; Dzombak, David (2019). Compiled historical daily temperature and precipitation data for selected 210 U.S. cities. Carnegie Mellon University. Dataset. https://doi.org/10.1184/R1/7890488.v6
 
+The repository does not include the data. `scripts/get_data.sh` downloads version 6 from figshare and checks every file against the SHA-256 manifest `scripts/7890488-v6.sha256` (212 files, about 305 MB). `bash scripts/get_data.sh 2` fetches only the first two cities, for tests.
+
 ## Benchmarking approach
 
-The workflow is designed to run identically across:
+The workflow runs identically across:
 
-1. **JetStream2 (CPU baseline)**
-2. **AWS GPU instances**
-3. **NAIRR GPU systems** (Anvil, Delta, Bridges-2)
+1. **JetStream2**: the CPU **baseline**. Every speedup divides by the run in `runs/jetstream2/2026-03-04`.
+2. **AWS GPU instances** (g4dn.xlarge, NVIDIA T4): the reference GPU.
+3. **NAIRR GPU systems**: Bridges-2 (V100), Delta (A100), Anvil (H100).
 
-Each run uses:
+Each run uses the same dataset, notebook, environment file and training configuration,
+which enables direct comparison of time per epoch, total training time, resource
+utilization, cost per run and speedup. The exact method, and where the archived
+2026-03-04 runs fall short of it, is in [docs/benchmark-method.md](docs/benchmark-method.md).
 
-- The same dataset
-- The same notebook
-- The same environment definition
-- The same training configuration
+## Results
 
-This enables direct comparison of:
-
-- Time per epoch
-- Total training time
-- Resource utilization
-- Cost per run
-- Speedup between CPU and GPU environments
-
----
-
-## What has been executed so far
-
-The workflow has been executed across five platforms to establish reproducible cross-platform benchmarking.
-
-### JetStream2: CPU Baseline
-- **Platform:** JetStream2
-- **Allocation:** CPU-only
-- **Execution:** Non-interactive via nbconvert
-
-This run establishes the reference CPU baseline for performance comparison.
-
-### AWS: GPU Execution
-- **Platform:** AWS EC2 (g4dn.xlarge, NVIDIA T4)
-- **Execution:** Non-interactive via nbconvert
-
-This run demonstrates CUDA-enabled execution with GPU utilization logging, system snapshot capture, and benchmark evidence.
-
-### Bridges-2: NAIRR GPU Execution
-- **Platform:** Bridges-2 (PSC)
-- **Execution:** Batch + nbconvert
-
-### Anvil: NAIRR GPU Execution
-- **Platform:** Anvil (Purdue)
-- **Execution:** Batch + nbconvert
-
-### Delta: NAIRR GPU Execution
-- **Platform:** Delta (NCSA)
-- **Execution:** Batch + nbconvert
-
-These runs validate portability to NAIRR-supported GPU systems with scheduler-based execution and reproducibility artifacts.
-
----
-
-## Core components of the workflow
-
-### Reproducible environments
-**Folder:** `platforms/<platform>/env_exports/`
-
-Defines the Python and ML dependencies captured during platform execution.
-If an export is too platform-specific for a new allocation, use the minimal
-package install shown in `WORKSHOP.md`.
-
----
-
-### Machine learning workflow
-**File:** `forecasting.ipynb`
-
-This notebook contains the full ML pipeline:
-
-- Data loading
-- Feature engineering
-- Model training
-- Evaluation
-
-It is designed for **non-interactive, automated execution**.
-
----
-
-### Executed notebook proof
-**File:** `outputs/reports/*.executed.ipynb`
-
-This file is produced by a completed notebook execution.
-
----
-
-## Execution evidence
-
-### Benchmark logs
-**Folder:** `results/benchmarks/`
-
-Contains:
-
-- Runtime logs
-- Resource utilization data
-- System execution traces
-
-This provides **measured system performance**, not estimates.
-
----
-
-### CPU-only confirmation
-**File:** `results/benchmarks/nvidia_smi.txt`
-
-Confirms that the JetStream2 run executed without GPU acceleration, establishing the CPU baseline.
-
----
-
-### System snapshot
-**File:** `results/system/*_env_snapshot.txt`
-
-Captures:
-- OS version
-- CPU configuration
-- Memory
-- Installed tools
-- Environment state
-
-This ensures full reproducibility.
-
----
-
-## Reusable outputs
-
-The workflow exports artifacts for cross-platform comparison.
-
-### Metrics
-`outputs/metrics/`
-
-### Trained models
-`outputs/models/`
-
-These allow evaluation without rerunning the training process.
-
----
-
-## How to reproduce the JetStream2 run
-
-1. Launch a JetStream2 instance.
-2. Clone the repository.
-3. Create and activate the environment:
-```
-    conda env create -f platforms/jetstream2/env_exports/jetstream2-forecast.yml
-    conda activate js2-gpu-forecast
-```
-4. Execute:
-```
-   bash platforms/jetstream2/scripts/run_jetstream2.sh
-```
-
----
-
-## How to Reproduce the AWS Run
-
-1. Launch an AWS GPU instance (e.g., `g4dn.xlarge`).
-2. Clone the repository.
-3. Create and activate the environment:
-```
-   conda env create -f platforms/aws/env_exports/aws-forecast.yml
-   conda activate aws-forecast
-```
-4. Execute:
-```
-   bash platforms/aws/scripts/run_aws.sh
-```
-
----
-
-## How to Reproduce the Bridges-2 Run
-1. Log into Bridges-2.
-2. Clone the repository.
-3. Create and activate the environment:
-```
-   conda env create -f platforms/bridges2/env_exports/bridges2-forecast.yml
-   conda activate bridges2-forecast
-```
-4. Submit the batch job:
-```
-   sbatch platforms/bridges2/slurm/run_forecasting_b2.slurm
-```
-
----
-
-## How to Reproduce Delta and Anvil Runs
-
-Use the platform guide, update the `#SBATCH -A YOUR_ALLOCATION` line, and submit:
-
-```
-sbatch platforms/delta/slurm/run_delta_gpu.slurm
-sbatch platforms/anvil/slurm/run_anvil_gpu.slurm
-```
-
-See `WORKSHOP.md` for the participant workflow and `docs/platforms.md` for all
-platform-specific guides.
-
----
+Comparative results across all five platforms (time per epoch, total time, cost, speedup):
+[docs/benchmark-results.md](docs/benchmark-results.md). The table there is generated by
+`python scripts/build_comparison.py` from the run folders.
 
 ## Expected outcome
-
-This repository will produce a **simple, reproducible performance comparison** across:
-
-- CPU-based development environments
-- Cloud GPU systems
-- NAIRR-supported AI supercomputing resources
-
-The result will be:
 
 - A clear scaling story from CPU to national AI systems
 - Evidence-based guidance for researchers choosing NAIRR resources
 - A reusable benchmark framework for onboarding new users
-## Benchmark results
-
-Comparative results across all five platforms (time per epoch, total time, cost, speedup): docs/benchmark-results.md
-
-## Choose your platform
-
-Start here:
-
-- `WORKSHOP.md`
-- `docs/platforms.md`
-
-Platform-specific scripts, environment exports, and Slurm job files are under:
-`platforms/<platform>/`
-
-Execution evidence (executed notebooks + benchmarks + system snapshots) is archived under:
-`runs/<platform>/<date>/`
 
 ## License
 
@@ -330,12 +144,12 @@ This repository uses two licenses, assigned by path. If a file matches more than
 
 | Path | What it is | License |
 |---|---|---|
-| `runs/**`, `results/**`, `outputs/**` | Run evidence: executed notebooks, benchmark logs, system snapshots, metrics, trained model weights | [CC BY 4.0](LICENSE-docs) |
+| `runs/**`, `work/**` | Run evidence: executed notebooks, benchmark logs, system snapshots, metrics, trained model weights | [CC BY 4.0](LICENSE-docs) |
 | `docs/**`, `platforms/*/docs/**`, and every other `*.md` file | Documentation | [CC BY 4.0](LICENSE-docs) |
-| Everything else, e.g. `forecasting.ipynb`, `scripts/`, `platforms/*/slurm/`, `platforms/*/scripts/`, `platforms/*/env_exports/` | Code and configuration | [MIT](LICENSE) |
+| Everything else, e.g. `forecasting.ipynb`, `nairr_forecast/`, `tests/`, `scripts/`, `environment*.yml`, `platforms/*/platform.env`, `platforms/*/env_exports/`, `.github/` | Code and configuration | [MIT](LICENSE) |
 
 The code cells inside executed notebooks under `runs/` are copies of `forecasting.ipynb`, so they are also available under MIT from that file.
 
 **Dataset:** the dataset is not redistributed in this repository and keeps its own terms. Lai & Dzombak (2019), [doi:10.1184/R1/7890488.v6](https://doi.org/10.1184/R1/7890488.v6), is released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Please cite it as shown in [Data Source & Citation](#data-source--citation).
 
-**Contributing:** by contributing, you agree that your contribution is licensed according to this table.
+**Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md). By contributing, you agree that your contribution is licensed according to this table.

@@ -1,98 +1,71 @@
-# Bridges-2 GPU Execution Workflow
+# Bridges-2 execution
 
-Unlike VM-based systems, execution on Bridges-2 must go through Slurm.
+Execution on Bridges-2 goes through Slurm:
 
-**Execution model:**
+- *Login node:* clone, create the environment, fetch data, submit the job.
+- *Compute node (via Slurm):* run the notebook, log GPU use, write artifacts to `work/`.
+- Back on the *login node*: inspect the results.
 
-- *Login node:* pull repo, prepare environment, stage data, submit job
+Settings for this system (partition, GPU request, CPUs, memory, modules) are in
+[`platforms/bridges2/platform.env`](../platform.env). The job itself is the shared
+`scripts/forecast.slurm`.
 
-- *Compute node (via Slurm):* execute notebook, capture logs, write artifacts
-
-- Back on *login node*: inspect outputs, commit, push
-
-## Connecting your system
+## Login
 
 `ssh <user>@bridges2.psc.edu`
 
-## Setting up the repo
+## Clone
 
-```
-mkdir -p ~/repos
-cd ~/repos
+```bash
+mkdir -p ~/repos && cd ~/repos
 git clone https://github.com/ms-cc-org/NAIRR-workflows.git
 cd NAIRR-workflows
-git checkout -b bridges2-run-$(date +%Y%m%d)
+bash scripts/preflight.sh bridges2
 ```
+
+## Environment
+
+Install [Miniforge](https://github.com/conda-forge/miniforge) if `conda` is not available (or `module load anaconda3`), then:
+
+```bash
+cd ~/repos/NAIRR-workflows
+conda env create -f environment.yml
+```
+
+This creates `nairr-forecast`. The scripts activate it for you.
 
 ## Dataset
 
-The notebook expects the dataset at `7890488/` in the repository root.
-
-**On a terminal in your system:**
-`rsync -avP /path/to/7890488/ <user>@bridges2.psc.edu:/home/<user>/repos/NAIRR-workflows/7890488/`
-
-**On Bridges-2 SSH terminal:**
-```
-cd ~/repos/NAIRR-workflows
-grep -n "7890488/" .gitignore || printf "\n# dataset (do not commit)\n7890488/\n" >> .gitignore
+```bash
+bash scripts/get_data.sh          # all 210 cities, ~305 MB, checksums verified
 ```
 
-## Conda and packages setup
+If the login node has no internet access, run `get_data.sh` on your laptop and copy the folder:
+`rsync -avP 7890488/ <user>@bridges2.psc.edu:~/repos/NAIRR-workflows/7890488/`, then
+`bash scripts/get_data.sh --verify` on the login node.
 
-```
-module purge
-module load anaconda3 || true
-module load cuda || true
+## Submit
 
-conda create -n bridges2-forecast python=3.10 -y
-conda activate bridges2-forecast
-
-conda install -y -c conda-forge pandas numpy scikit-learn jupyter nbconvert ipykernel tqdm
-conda install -y -c pytorch -c nvidia pytorch pytorch-cuda=12.1 torchvision torchaudio
-
-python -m ipykernel install --user --name b2-forecast --display-name "b2-forecast"
+```bash
+SLURM_ACCOUNT=<your-allocation> bash scripts/submit.sh bridges2 --dry-run   # show the sbatch command
+SLURM_ACCOUNT=<your-allocation> bash scripts/submit.sh bridges2
+squeue -u $USER          # PD = pending, R = running; the job is done when it disappears
 ```
 
-## SLURM BATCH script
+Smoke test first (about a minute): `N_CITIES=2 EPOCHS=1 SLURM_ACCOUNT=<your-allocation> bash scripts/submit.sh bridges2`.
+Override any resource for one submission, e.g. `SLURM_TIME=01:00:00 bash scripts/submit.sh bridges2`.
+Scheduler logs go to `work/slurm/bridges2_<jobid>.out` and `.err`.
 
-Use `platforms/bridges2/slurm/run_forecasting_b2.slurm`.
+GPU-shared allows at most 5 CPUs and about 22.75 GB of memory per GPU, which is why
+`platform.env` asks for 5 CPUs and 22G. See [error_handling.md](error_handling.md).
 
-Before submitting, edit this line:
+## Check the output
 
-```
-#SBATCH -A YOUR_ALLOCATION
-```
-
-Confirm the partition, GPU type, CPU count, memory, and time limit match your
-allocation.
-
-## Submitting the job and post-submission
-
-Make sure to use your allocation name in the sbatch script.
-
-```
-mkdir -p results/benchmarks results/system outputs/reports outputs/metrics outputs/models
-sbatch platforms/bridges2/slurm/run_forecasting_b2.slurm
-squeue -u $USER
+```bash
+ls work/bridges2/                                          # one folder per run
+tail -n 40 work/bridges2/<run>/results/benchmarks/nbconvert_stderr.txt
+cat work/bridges2/<run>/results/benchmarks/run_metadata.json
 ```
 
-**Status codes:**
-- PD = Pending
-- R = Running
-
-Wait until the job disappears from the queue. Once it disappears, it means the job is completed.
-
-## Checking output
-
-```
-ls outputs/reports/forecasting.b2.executed.ipynb #if this says no directory found, the code didn't get executed 
-tail -n 40 results/benchmarks/nbconvert_stderr_b2.txt #this shows you the error, and the exit code: 0 --> the job went through, 1 --> the job failed
-```
-
-## Commit and Push to github
-
-```
-git add outputs/reports/forecasting.b2.executed.ipynb
-git add results/system/b2_env_snapshot.txt
-git commit -m "Bridges-2 forecast execution and environment snapshot"
-```
+`work/` is ignored by Git, so a run leaves `git status` clean. To keep a run as evidence,
+see [CONTRIBUTING.md](../../../CONTRIBUTING.md#archiving-a-run).
